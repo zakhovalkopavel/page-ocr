@@ -42,6 +42,7 @@ src/page_ocr/
   backend.py      # ocr_page_image local | modal
   lines.py        # prediction → lines / table HTML flatten
   render.py       # PDF / DjVu / image → grey page
+  page_dump.py    # dump_pages → report_dir/ocr/page-NNNN.* (host batch CLIs)
   install.py      # `page-ocr install` / `python -m page_ocr install`
   cpu.py
   modal_app.py    # Modal deploy (PageOcr class)

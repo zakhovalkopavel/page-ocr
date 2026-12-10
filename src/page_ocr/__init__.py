@@ -5,6 +5,7 @@ Surya is the current engine (``PAGE_OCR_ENGINE=surya``), not the product name.
 from page_ocr.config import OcrConfig, load_ocr_config, modal_tokens_present
 from page_ocr.backend import ocr_page_image, prepare_local_predictor
 from page_ocr.lines import lines_from_prediction, table_html_to_lines
+from page_ocr.page_dump import dump_pages, dump_pdftotext, ensure_renderable
 from page_ocr.render import render_page
 
 __all__ = [
@@ -16,4 +17,7 @@ __all__ = [
     "lines_from_prediction",
     "table_html_to_lines",
     "render_page",
+    "dump_pages",
+    "dump_pdftotext",
+    "ensure_renderable",
 ]
