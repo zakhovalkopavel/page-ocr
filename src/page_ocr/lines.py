@@ -6,23 +6,23 @@ from html.parser import HTMLParser
 
 
 def lines_from_prediction(prediction: object) -> list[str]:
-    """Flatten one page/strip prediction into reading-order text lines."""
-    preamble: list[str] = []
-    best_table = ""
+    """Flatten one page/strip prediction into reading-order text lines.
+
+    Every ``<table>`` block is flattened in place (not only the largest). Side-by-side
+    coefficient tables (e.g. Conde Tables 4 and 5) must all appear in ``page-NNNN.txt``.
+    """
+    lines: list[str] = []
     for block in getattr(prediction, "blocks", []) or []:
         if getattr(block, "skipped", False) or not getattr(block, "html", None):
             continue
         html = block.html
         if "<table>" in html.lower():
-            if len(html) > len(best_table):
-                best_table = html
+            lines.extend(table_html_to_lines(html))
             continue
         plain = _cell_text(html)
         if plain:
-            preamble.append(plain)
-
-    table_lines = table_html_to_lines(best_table) if best_table else []
-    return preamble + table_lines
+            lines.append(plain)
+    return lines
 
 
 def table_html_to_lines(html: str) -> list[str]:
