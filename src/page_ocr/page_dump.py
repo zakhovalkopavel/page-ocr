@@ -106,17 +106,16 @@ def dump_pages(
 
     cfg = load_ocr_config(quant_override=quant)
     predictor = None
+    cfg_label = (
+        cfg.summary()
+        if hasattr(cfg, "summary")
+        else f"backend={cfg.backend} engine={cfg.engine}"
+    )
     if cfg.backend == "local":
-        print(
-            f"preparing local predictor engine={cfg.engine} quant={cfg.quant}",
-            flush=True,
-        )
+        print(f"preparing local predictor ({cfg_label})", flush=True)
         predictor = prepare_local_predictor(cfg)
     else:
-        print(
-            f"using PAGE_OCR_BACKEND={cfg.backend} engine={cfg.engine} quant={cfg.quant}",
-            flush=True,
-        )
+        print(f"using {cfg_label}", flush=True)
 
     cleanup: Path | None = None
     render_source = source
@@ -201,11 +200,18 @@ def dump_pages(
     summary: dict[str, Any] = {
         "backend": cfg.backend,
         "engine": cfg.engine,
-        "quant": cfg.quant,
         "dpi": dpi,
         "source": str(source),
         "pages": results,
     }
+    model = getattr(cfg, "model", None)
+    if model:
+        summary["model"] = model
+    if cfg.engine in {"surya", "qwen"}:
+        summary["quant"] = getattr(cfg, "quant", None)
+    lang = getattr(cfg, "lang", None)
+    if lang:
+        summary["lang"] = lang
     if summary_extra:
         summary = {**summary_extra, **summary}
 

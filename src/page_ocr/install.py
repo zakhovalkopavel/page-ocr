@@ -269,11 +269,24 @@ def load_dotenv(path: Path | None = None) -> Path | None:
     return env_path
 
 
-def deploy_modal(*, env_file: Path | None = None) -> None:
-    """Deploy the page-ocr Modal app (``modal deploy -m page_ocr.modal_app``).
+_ENGINE_MODULES = {
+    "surya": "page_ocr.modal_app",
+    "mineru": "page_ocr.modal_mineru_app",
+    "chandra": "page_ocr.modal_chandra_app",
+    "qwen": "page_ocr.modal_qwen_app",
+}
+_ALL_ENGINES = ("surya", "mineru", "chandra", "qwen")
 
-    Loads ``.env`` first. Requires ``PAGE_OCR_MODAL_*``, ``PAGE_OCR_MODEL``,
-    ``PAGE_OCR_QUANT``, and ``MODAL_TOKEN_ID`` / ``MODAL_TOKEN_SECRET``.
+
+def deploy_modal(
+    *,
+    env_file: Path | None = None,
+    engine: str = "surya",
+) -> None:
+    """Deploy one Modal OCR app (Surya / MinerU / Chandra / Qwen — separate containers).
+
+    Loads ``.env`` first. Requires ``MODAL_TOKEN_ID`` / ``MODAL_TOKEN_SECRET``
+    plus engine-specific ``PAGE_OCR_*`` vars (see ``.env.example``).
     """
     loaded = load_dotenv(env_file)
     if loaded is not None:
@@ -281,16 +294,18 @@ def deploy_modal(*, env_file: Path | None = None) -> None:
     else:
         print("no .env found; using process environment", flush=True)
 
-    required = (
-        "PAGE_OCR_MODAL_APP",
-        "PAGE_OCR_MODAL_GPU",
-        "PAGE_OCR_MODEL",
-        "PAGE_OCR_QUANT",
-        "PAGE_OCR_MODAL_LLAMA_RELEASE",
-        "PAGE_OCR_MODAL_LLAMA_FLAVOR",
-        "MODAL_TOKEN_ID",
-        "MODAL_TOKEN_SECRET",
-    )
+    engine = (engine or "surya").strip().lower()
+    if engine == "all":
+        for name in _ALL_ENGINES:
+            deploy_modal(env_file=env_file, engine=name)
+        return
+    if engine not in _ENGINE_MODULES:
+        raise SystemExit(
+            f"unknown engine {engine!r}; expected one of "
+            f"{sorted(_ENGINE_MODULES)} or 'all'"
+        )
+
+    required = _required_env_for_engine(engine)
     missing = [name for name in required if not (os.environ.get(name) or "").strip()]
     if missing:
         raise SystemExit(
@@ -306,23 +321,56 @@ def deploy_modal(*, env_file: Path | None = None) -> None:
     root = _repo_root()
     src = root / "src"
     env = os.environ.copy()
-    # Ensure ``page_ocr.modal_app`` is importable for the Modal CLI.
     path_parts = [str(src)]
     existing = env.get("PYTHONPATH", "")
     if existing:
         path_parts.append(existing)
     env["PYTHONPATH"] = os.pathsep.join(path_parts)
 
-    print("deploying Modal app page_ocr.modal_app …", flush=True)
+    module = _ENGINE_MODULES[engine]
+    print(f"deploying Modal app {module} (engine={engine}) …", flush=True)
     _run(
-        [sys.executable, "-m", "modal", "deploy", "-m", "page_ocr.modal_app"],
+        [sys.executable, "-m", "modal", "deploy", "-m", module],
         env=env,
     )
+    app_name = _deployed_app_name(engine)
     print(
-        f"Modal deploy done (app={os.environ['PAGE_OCR_MODAL_APP']}, "
-        f"gpu={os.environ['PAGE_OCR_MODAL_GPU']})",
+        f"Modal deploy done (engine={engine}, app={app_name})",
         flush=True,
     )
+
+
+def _required_env_for_engine(engine: str) -> tuple[str, ...]:
+    tokens = ("MODAL_TOKEN_ID", "MODAL_TOKEN_SECRET")
+    if engine == "surya":
+        return tokens + (
+            "PAGE_OCR_MODAL_APP",
+            "PAGE_OCR_MODAL_GPU",
+            "PAGE_OCR_MODEL",
+            "PAGE_OCR_QUANT",
+            "PAGE_OCR_MODAL_LLAMA_RELEASE",
+            "PAGE_OCR_MODAL_LLAMA_FLAVOR",
+        )
+    if engine == "mineru":
+        return tokens + ("PAGE_OCR_MINERU_MODAL_APP", "PAGE_OCR_MODAL_GPU")
+    if engine == "chandra":
+        return tokens + ("PAGE_OCR_CHANDRA_MODAL_APP", "PAGE_OCR_MODAL_GPU")
+    # qwen — default Q8_0 / T4; needs llama.cpp bake env (shared with Surya)
+    return tokens + (
+        "PAGE_OCR_QWEN_MODAL_APP",
+        "PAGE_OCR_MODAL_LLAMA_RELEASE",
+        "PAGE_OCR_MODAL_LLAMA_FLAVOR",
+    )
+
+
+def _deployed_app_name(engine: str) -> str:
+    if engine == "surya":
+        return os.environ.get("PAGE_OCR_MODAL_APP", "")
+    if engine == "mineru":
+        return os.environ.get("PAGE_OCR_MINERU_MODAL_APP", "")
+    if engine == "chandra":
+        return os.environ.get("PAGE_OCR_CHANDRA_MODAL_APP", "")
+    return os.environ.get("PAGE_OCR_QWEN_MODAL_APP", "")
 
 
 def _add_install_flags(inst: argparse.ArgumentParser) -> None:
@@ -352,7 +400,13 @@ def _add_install_flags(inst: argparse.ArgumentParser) -> None:
     inst.add_argument(
         "--deploy",
         action="store_true",
-        help="deploy the Modal OCR container (modal deploy -m page_ocr.modal_app)",
+        help="deploy Modal OCR container(s) for --engine (default surya)",
+    )
+    inst.add_argument(
+        "--engine",
+        default="surya",
+        choices=("surya", "mineru", "chandra", "qwen", "all"),
+        help="which Modal app to deploy (surya / mineru / chandra / qwen / all)",
     )
     inst.add_argument(
         "--system",
@@ -427,7 +481,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     dep = sub.add_parser(
         "deploy",
-        help="Deploy the Modal OCR container (same as: install --modal --deploy)",
+        help="Deploy Modal OCR container(s) (same as: install --modal --deploy)",
     )
     dep.add_argument(
         "--env-file",
@@ -440,6 +494,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="host project .env to sync into this package .env (default: auto-detect vendor parent)",
+    )
+    dep.add_argument(
+        "--engine",
+        default="surya",
+        choices=("surya", "mineru", "chandra", "qwen", "all"),
+        help="which Modal app to deploy (surya / mineru / chandra / qwen / all)",
     )
     return p
 
@@ -514,7 +574,10 @@ def run_install(args: argparse.Namespace) -> int:
         install_models(model=args.model, quant=args.quant)
 
     if deploy:
-        deploy_modal(env_file=getattr(args, "env_file", None))
+        deploy_modal(
+            env_file=getattr(args, "env_file", None),
+            engine=getattr(args, "engine", "surya"),
+        )
 
     write_env_example_hint()
     print("page-ocr install done", flush=True)
@@ -554,7 +617,7 @@ def run_deploy(args: argparse.Namespace) -> int:
         import modal  # noqa: F401
     except ImportError:
         install_python_deps(local=False, modal=True)
-    deploy_modal(env_file=args.env_file)
+    deploy_modal(env_file=args.env_file, engine=getattr(args, "engine", "surya"))
     print("page-ocr deploy done", flush=True)
     return 0
 

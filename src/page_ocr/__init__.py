@@ -1,6 +1,8 @@
 """page_ocr — generic page image OCR (local container or cloud).
 
-Surya is the current engine (``PAGE_OCR_ENGINE=surya``), not the product name.
+Engines (``PAGE_OCR_ENGINE``): ``surya`` (default), ``mineru`` (Russian pipeline),
+``chandra`` (Chandra OCR 2), ``qwen`` (Qwen3.5-9B). Each Modal engine is a
+**separate** ``modal.App``.
 """
 from page_ocr.config import OcrConfig, load_ocr_config, modal_tokens_present
 from page_ocr.backend import ocr_page_image, prepare_local_predictor
